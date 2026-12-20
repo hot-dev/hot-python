@@ -587,6 +587,36 @@ def test_large_non_json_error_body_is_truncated_and_none_status_handled():
     task_err = HotTaskError({"task_id": "t1", "status": None, "result": None})
     assert str(task_err) == "Task failed"
 
+
+def test_api_error_preserves_event_id_for_uncertain_publish():
+    body = json.dumps(
+        {
+            "error": {
+                "code": "internal_error",
+                "message": "Event delivery could not be confirmed.",
+                "request_id": "req_123",
+                "event_id": "019d0000-0000-7000-8000-000000000001",
+            }
+        }
+    )
+    err = parse_api_error(500, body, {})
+    assert err.status_code == 500
+    assert err.event_id == "019d0000-0000-7000-8000-000000000001"
+
+    absent = parse_api_error(
+        500,
+        json.dumps({"error": {"code": "internal_error", "message": "x"}}),
+        {},
+    )
+    assert absent.event_id is None
+
+    blank = parse_api_error(
+        500,
+        json.dumps({"error": {"code": "internal_error", "message": "x", "event_id": ""}}),
+        {},
+    )
+    assert blank.event_id is None
+
     run_err = HotRunError({"run_id": "r1", "status": None, "result": None})
     assert str(run_err) == "Run failed"
     assert isinstance(run_err, RuntimeError)
