@@ -31,6 +31,7 @@ class HotApiError(Exception):
         code: str | None = None,
         request_id: str | None = None,
         retry_after: int | None = None,
+        event_id: str | None = None,
         headers: dict[str, str] | None = None,
         error: dict[str, Any] | None = None,
     ) -> None:
@@ -40,6 +41,7 @@ class HotApiError(Exception):
         self.code = code
         self.request_id = request_id
         self.retry_after = retry_after
+        self.event_id = event_id
         self.headers = headers or {}
         self.error = error
 
@@ -107,6 +109,8 @@ def parse_api_error(
         message = str(error.get("message") or f"Hot API error ({status_code})")
         code = str(error["code"]) if error.get("code") is not None else None
         request_id = str(error["request_id"]) if error.get("request_id") is not None else None
+        raw_event_id = error.get("event_id")
+        event_id = str(raw_event_id) if raw_event_id not in (None, "") else None
         retry_after = _retry_after(error.get("retry_after"), headers)
         if status_code == 403 and code == "key_scope_mismatch":
             scope = _required_scope(path, message)
@@ -117,6 +121,7 @@ def parse_api_error(
                 code=code,
                 request_id=request_id,
                 retry_after=retry_after,
+                event_id=event_id,
                 headers=headers,
                 error=error,
             )
@@ -126,6 +131,7 @@ def parse_api_error(
             code=code,
             request_id=request_id,
             retry_after=retry_after,
+            event_id=event_id,
             headers=headers,
             error=error,
         )
