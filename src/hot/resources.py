@@ -129,7 +129,10 @@ class RunsResource:
         return self._transport.request_json("GET", "/runs", params=query)
 
     def stats(self) -> dict[str, Any]:
-        """Return aggregate run statistics."""
+        """Return run counts: ``total_runs`` and one per status.
+
+        Hot 3.0.27 and older leave out ``pending_retry``.
+        """
         return self._transport.request_data("GET", "/runs/stats")
 
     def get(self, run_id: str) -> dict[str, Any]:
@@ -279,6 +282,7 @@ class StreamsResource:
         reconnect: bool = True,
         max_attempts: int = 5,
         timeout: float | None = None,
+        retry_publish: bool = False,
     ) -> Generator[StreamEvent, None, None]:
         """Atomically subscribe then publish.
 
@@ -300,7 +304,17 @@ class StreamsResource:
         ``TimeoutError``.
 
         Pass ``reconnect=False`` for the 1.0.x single-connection behavior.
+
+        ``retry_publish=True`` also sends the publishing request again when it
+        fails before the server confirms the event: a lost connection, a 408 or
+        any 5xx. By default only a 429 or 503 is retried, because the event may
+        already be published. It needs an ``event_id`` in ``body`` (otherwise
+        ``ValueError``), which makes the server return the first request's event
+        instead of publishing another. Hot 3.0.27 and older ignore ``event_id``
+        on this request, so there a resend can publish the event twice. It has
+        no effect with ``reconnect=False``.
         """
+        _check_retry_publish(retry_publish, body)
         if not reconnect:
             policy = _event_policy(timeout, max_attempts)
             yield from self._subscribe_with_event_once(
@@ -347,14 +361,16 @@ class StreamsResource:
                 except Exception as error:
                     try:
                         delay = policy.after_error(
-                            error, published=stream_id is not None, wake_at=runs.wake_at()
+                            error,
+                            published=stream_id is not None or retry_publish,
+                            wake_at=runs.wake_at(),
                         )
                     except StreamWake:
                         return
                     if delay is None:
                         raise
                 else:
-                    if stream_id is None:
+                    if stream_id is None and not retry_publish:
                         raise RuntimeError("stream ended before event:published was received")
                     try:
                         delay = policy.after_end(wake_at=runs.wake_at())
@@ -642,7 +658,13 @@ class BuildsResource:
         hash: str,
         build_id: str | None = None,
     ) -> dict[str, Any]:
-        """Upload a build archive as multipart form data."""
+        """Upload a build archive as multipart form data.
+
+        ``hash`` is the file's SHA-256 in hex, with or without a ``sha256:``
+        prefix, or the hash recorded in the bundle's manifest. Any other value
+        fails with 400 ``build_hash_mismatch``; Hot 3.0.27 and older do not
+        check it.
+        """
         data = {"hash": hash, **({"build_id": build_id} if build_id else {})}
         response = self._transport.request_raw(
             "POST",
@@ -780,7 +802,11 @@ class ServiceKeysResource:
         )
 
     def update(self, service_key_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Patch a service key."""
+        """Replace a service key's ``metadata``, the only field that can change.
+
+        Leave ``metadata`` out to keep it, or send ``None`` to clear it. Hot
+        3.0.27 and older clear it in both cases.
+        """
         return self._transport.request_data(
             "PATCH",
             f"/service-keys/{enc(service_key_id)}",
@@ -936,6 +962,11 @@ def _event_policy(timeout: float | None, max_attempts: int) -> ReconnectPolicy:
         timeout_message="Timeout waiting for the published event's run",
         ended_message="stream ended before the published event's run completed",
     )
+
+
+def _check_retry_publish(retry_publish: bool, body: Mapping[str, Any]) -> None:
+    if retry_publish and not body.get("event_id"):
+        raise ValueError("retry_publish needs an event_id in the subscribe_with_event body")
 
 
 _MAX_DEDUPE_ENTRIES = 10_000
@@ -1310,7 +1341,10 @@ class AsyncRunsResource:
         return await self._transport.request_json("GET", "/runs", params=query)
 
     async def stats(self) -> dict[str, Any]:
-        """Return aggregate run statistics."""
+        """Return run counts: ``total_runs`` and one per status.
+
+        Hot 3.0.27 and older leave out ``pending_retry``.
+        """
         return await self._transport.request_data("GET", "/runs/stats")
 
     async def get(self, run_id: str) -> dict[str, Any]:
@@ -1473,8 +1507,10 @@ class AsyncStreamsResource:
         reconnect: bool = True,
         max_attempts: int = 5,
         timeout: float | None = None,
+        retry_publish: bool = False,
     ) -> AsyncGenerator[StreamEvent, None]:
         """Async variant of :meth:`StreamsResource.subscribe_with_event`."""
+        _check_retry_publish(retry_publish, body)
         policy = _event_policy(timeout, max_attempts)
         if not reconnect:
             async with aclosing(
@@ -1522,14 +1558,16 @@ class AsyncStreamsResource:
                 except Exception as error:
                     try:
                         delay = policy.after_error(
-                            error, published=stream_id is not None, wake_at=runs.wake_at()
+                            error,
+                            published=stream_id is not None or retry_publish,
+                            wake_at=runs.wake_at(),
                         )
                     except StreamWake:
                         return
                     if delay is None:
                         raise
                 else:
-                    if stream_id is None:
+                    if stream_id is None and not retry_publish:
                         raise RuntimeError("stream ended before event:published was received")
                     try:
                         delay = policy.after_end(wake_at=runs.wake_at())
@@ -1831,7 +1869,13 @@ class AsyncBuildsResource:
         hash: str,
         build_id: str | None = None,
     ) -> dict[str, Any]:
-        """Upload a build archive as multipart form data."""
+        """Upload a build archive as multipart form data.
+
+        ``hash`` is the file's SHA-256 in hex, with or without a ``sha256:``
+        prefix, or the hash recorded in the bundle's manifest. Any other value
+        fails with 400 ``build_hash_mismatch``; Hot 3.0.27 and older do not
+        check it.
+        """
         data = {"hash": hash, **({"build_id": build_id} if build_id else {})}
         response = await self._transport.request_raw(
             "POST",
@@ -1970,7 +2014,11 @@ class AsyncServiceKeysResource:
         )
 
     async def update(self, service_key_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Patch a service key."""
+        """Replace a service key's ``metadata``, the only field that can change.
+
+        Leave ``metadata`` out to keep it, or send ``None`` to clear it. Hot
+        3.0.27 and older clear it in both cases.
+        """
         return await self._transport.request_data(
             "PATCH",
             f"/service-keys/{enc(service_key_id)}",

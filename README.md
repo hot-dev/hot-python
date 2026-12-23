@@ -115,6 +115,35 @@ and `streams.subscribe_with_event` share one reconnect policy:
 - `on_chunk` receives `stream:data` text in order, including chunks the server
   delivers before `run:start`.
 
+### Sending a publish again
+
+If `subscribe_with_event` loses its connection before the server confirms the
+event, the event may or may not be published. By default the SDK resends that
+first request only after a 429 or 503, which prove nothing was published. To
+resend it after any lost connection or 5xx, give the event an ID of your own
+and set `retry_publish`:
+
+```python
+import uuid
+
+for event in hot.streams.subscribe_with_event(
+    {
+        "event_type": "order:created",
+        "event_data": {"order": 42},
+        "event_id": str(uuid.uuid4()),
+    },
+    retry_publish=True,
+):
+    print(event["type"])
+```
+
+The server returns the first request's event and stream and publishes nothing
+new. A different event with the same ID fails with 409 `event_id_conflict`.
+
+**Do not set `retry_publish` against Hot 3.0.27 or older.** Those servers ignore
+`event_id` on this request, so a resend can publish the event twice. On 3.0.27,
+`events.publish` does honor it.
+
 ## Async Usage
 
 ```python
@@ -181,6 +210,10 @@ with different parameters) are raised as-is. Raw requests (`request_raw`,
 uploads, downloads) are never retried; waiters follow the reconnect policy
 above.
 
+Hot servers newer than 3.0.27 reject input that older ones ignored: an unknown
+field when creating or changing a session, service key or API key is a 422, and
+an unknown `status`, `type` or `time_range` in `runs.list` is a 400.
+
 ## Resources
 
 `HotClient` mirrors the Hot API resources:
@@ -192,12 +225,12 @@ above.
 - `hot.tasks` — get, subscribe to, and wait for durable background tasks
 - `hot.files` — upload, download (`download_stream` for large files), list, and delete files (including multipart uploads)
 - `hot.projects` — create, list, update, activate, deactivate, and delete projects
-- `hot.builds` — upload, download (`download_stream`), deploy, and look up live/deployed builds
+- `hot.builds` — upload (the hash is the file's SHA-256 or the bundle's manifest hash), download (`download_stream`), deploy, and look up live/deployed builds
 - `hot.blobs` — download large payloads spilled to blob storage (`download_stream` streams them); needs an environment API key
 - `hot.context` — manage encrypted project context variables
 - `hot.domains` — register, verify, list, and delete custom domains
 - `hot.sessions` — create and revoke scoped sessions
-- `hot.service_keys` — create and revoke scoped service keys
+- `hot.service_keys` — create and revoke scoped service keys; an update changes `metadata` only (null clears it)
 - `hot.org` — view the environment's usage and limits
 - `hot.env` — read environment info, subscribe to environment events, and purge call traces
 - `hot.orgs` — with an org API key: sub-organizations, their environments and API keys, account usage, and `orgs.env(org_id, env_id)` for projects, builds and context in an environment
