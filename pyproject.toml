@@ -45,9 +45,9 @@ Issues = "https://github.com/hot-dev/hot-python/issues"
 # Pinned so CI and releases use reviewed tool versions; Dependabot bumps them.
 dev = [
   "build==1.6.1",
-  "mypy==2.4.1",
+  "mypy==2.5.0",
   "pytest==9.2.0",
-  "ruff==0.17.7",
+  "ruff==0.17.8",
 ]
 
 [tool.hatch.build.targets.wheel]
