@@ -54,9 +54,11 @@ class Script:
     def __init__(self, *responses):
         self.responses = list(responses)
         self.calls: list[tuple[str, str]] = []
+        self.bodies: list[bytes] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
+        self.bodies.append(request.content)
         if not self.responses:
             raise AssertionError(f"unexpected request {request.method} {request.url.path}")
         response = self.responses.pop(0)
@@ -250,6 +252,68 @@ def test_publish_is_retried_only_when_the_server_rejected_it(sleeps):
         with pytest.raises(httpx.ReadError):
             hot.events.call_hot("::f/g")
     assert len(script.calls) == 1
+
+
+PUBLISH = {
+    "event_type": "x",
+    "event_data": {"n": 1},
+    "event_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+}
+
+
+def test_retry_publish_resends_the_same_event_until_it_is_confirmed(sleeps):
+    def responses():
+        return [
+            httpx.ReadError("reset"),
+            error(500),
+            ok(),
+            ok(PUBLISHED, COMPLETE),
+            ok(stop()),
+        ]
+
+    expected = ["POST", "POST", "POST", "POST", "GET"]
+    script = Script(*responses())
+    with client(script) as hot:
+        events = list(hot.streams.subscribe_with_event(PUBLISH, retry_publish=True))
+    assert events[-1]["type"] == "run:stop"
+    assert [method for method, _ in script.calls] == expected
+    assert [json.loads(body) for body in script.bodies[:4]] == [PUBLISH] * 4
+
+    async def main() -> None:
+        script = Script(*responses())
+        async with aclient(script) as hot:
+            stream = hot.streams.subscribe_with_event(PUBLISH, retry_publish=True)
+            events = [event async for event in stream]
+        assert events[-1]["type"] == "run:stop"
+        assert [method for method, _ in script.calls] == expected
+
+    asyncio.run(main())
+
+
+def test_retry_publish_stops_on_a_conflict_and_at_max_attempts(sleeps):
+    script = Script(error(409))
+    with client(script) as hot, pytest.raises(HotApiError) as raised:
+        list(hot.streams.subscribe_with_event(PUBLISH, retry_publish=True))
+    assert raised.value.status_code == 409
+    assert len(script.calls) == 1
+
+    script = Script(httpx.ReadError("reset"), httpx.ReadError("reset"))
+    with client(script) as hot, pytest.raises(httpx.ReadError):
+        list(hot.streams.subscribe_with_event(PUBLISH, retry_publish=True, max_attempts=1))
+    assert len(script.calls) == 2
+
+
+def test_retry_publish_is_opt_in_and_needs_an_event_id(sleeps):
+    for failure in (httpx.ReadError("reset"), error(500)):
+        script = Script(failure)
+        with client(script) as hot, pytest.raises((httpx.ReadError, HotApiError)):
+            list(hot.streams.subscribe_with_event(PUBLISH))
+        assert len(script.calls) == 1
+
+    script = Script()
+    with client(script) as hot, pytest.raises(ValueError, match="event_id"):
+        list(hot.streams.subscribe_with_event({"event_type": "x"}, retry_publish=True))
+    assert script.calls == []
 
 
 def test_call_hot_reconnects_across_rollovers(sleeps):
