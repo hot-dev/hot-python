@@ -221,7 +221,7 @@ an unknown `status`, `type` or `time_range` in `runs.list` is a 400.
 - `hot.status()` — public, unauthenticated server health check (`GET /status`; does not send `Authorization`)
 - `hot.events` — publish (pass an optional `event_id` for idempotent retries; conflicting reuse returns `409 event_id_conflict`), list, get, inspect event runs, and call Hot functions with `call_hot(fn, args)`
 - `hot.streams` — subscribe to run and task updates, wait for run results, and publish events atomically (reconnects automatically across the 5-minute SSE timeout; pass `reconnect=False` to opt out)
-- `hot.runs` — list (filter by `status`, `type`, `time_range`, `project_id`, `stream_id`, `function`, `limit`, `offset`), inspect, subscribe to, and wait for durable runs
+- `hot.runs` — list (filter by `status`, `type`, `time_range`, `project_id`, `stream_id`, `function`, `limit`, `offset`), inspect, cancel (`cancel(run_id, reason=None)`, Hot 3.0.30+), subscribe to, and wait for durable runs
 - `hot.tasks` — get, subscribe to, and wait for durable background tasks
 - `hot.files` — upload, download (`download_stream` for large files), list, and delete files (including multipart uploads)
 - `hot.projects` — create, list, update, activate, deactivate, and delete projects

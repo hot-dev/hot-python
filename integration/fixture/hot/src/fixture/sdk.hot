@@ -5,7 +5,8 @@
 //   - hot:call ::fixture::sdk/add-nums for the call/wait helper
 //   - publish "sdk:fail" to observe the run:fail error path
 // plus a retrying handler ("sdk:flaky") and a streaming function
-// (::fixture::sdk/stream-chunks) for the retry and on-chunk helpers.
+// (::fixture::sdk/stream-chunks) for the retry and on-chunk helpers, and a
+// handler that outlasts any test ("sdk:slow") for cancelling its run.
 ::fixture::sdk ns
 
 ::task ::hot::task
@@ -48,6 +49,20 @@ fn (event) {
   info ::hot::run/info()
   attempt info.run.retry-attempt
   if(eq(attempt, 0), fail("sdk fixture first attempt"), {recovered: true, attempt: attempt})
+}
+
+// Waits for a message that nobody sends.
+wait-for-message
+fn (args: Any): Any {
+  ::task/receive()
+}
+
+// Outlasts any test, so only cancelling its run ends it.
+on-sdk-slow
+meta {on-event: "sdk:slow"}
+fn (event) {
+  info ::task/start(::fixture::sdk/wait-for-message, event.data)
+  ::task/await(info.id)
 }
 
 // Called via the hot:call event by the call-hot/wait helpers.
