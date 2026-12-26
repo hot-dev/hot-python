@@ -39,6 +39,7 @@ COVERAGE: dict[str, dict[str, str | bool]] = {
     "GET /v1/runs/stats": {"sdk": "runs.stats"},
     "GET /v1/runs/{run_id}": {"sdk": "runs.get"},
     "GET /v1/runs/{run_id}/subscribe": {"sdk": "runs.subscribe"},
+    "POST /v1/runs/{run_id}/cancel": {"sdk": "runs.cancel"},
     "GET /v1/tasks/{task_id}": {"sdk": "tasks.get"},
     "GET /v1/tasks/{task_id}/subscribe": {"sdk": "tasks.subscribe"},
     "POST /v1/events": {"sdk": "events.publish"},
@@ -112,7 +113,7 @@ def test_openapi_operations_have_full_sdk_coverage():
     operations = json.loads(OPERATIONS_PATH.read_text())
     operation_keys = {operation_key(operation) for operation in operations}
 
-    assert len(operation_keys) == 85
+    assert len(operation_keys) == 86
     assert set(COVERAGE) == operation_keys
     assert all(not entry.get("ignored") for entry in COVERAGE.values())
 

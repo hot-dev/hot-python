@@ -139,6 +139,19 @@ class RunsResource:
         """Return a single run."""
         return self._transport.request_data("GET", f"/runs/{enc(run_id)}")
 
+    def cancel(self, run_id: str, *, reason: str | None = None) -> dict[str, Any]:
+        """Ask for a run to stop, and return the run as it is now.
+
+        A running one stops shortly after, so the returned ``status`` is
+        usually still ``running``; :meth:`wait` raises ``HotRunError`` once it
+        is ``cancelled``. One that waits for its next retry is cancelled at
+        once. ``reason`` (at most 500 characters) becomes part of the run's
+        result. A run that has already ended raises ``HotApiError`` with status
+        409 and code ``run_not_active``. Needs Hot 3.0.30 or newer.
+        """
+        body = {} if reason is None else {"reason": reason}
+        return self._transport.request_data("POST", f"/runs/{enc(run_id)}/cancel", json=body)
+
     def purge_calls(self, run_id: str) -> dict[str, Any]:
         """Delete the run's call traces."""
         return self._transport.request_data("DELETE", f"/runs/{enc(run_id)}/calls")
@@ -1350,6 +1363,19 @@ class AsyncRunsResource:
     async def get(self, run_id: str) -> dict[str, Any]:
         """Return a single run."""
         return await self._transport.request_data("GET", f"/runs/{enc(run_id)}")
+
+    async def cancel(self, run_id: str, *, reason: str | None = None) -> dict[str, Any]:
+        """Ask for a run to stop, and return the run as it is now.
+
+        A running one stops shortly after, so the returned ``status`` is
+        usually still ``running``; :meth:`wait` raises ``HotRunError`` once it
+        is ``cancelled``. One that waits for its next retry is cancelled at
+        once. ``reason`` (at most 500 characters) becomes part of the run's
+        result. A run that has already ended raises ``HotApiError`` with status
+        409 and code ``run_not_active``. Needs Hot 3.0.30 or newer.
+        """
+        body = {} if reason is None else {"reason": reason}
+        return await self._transport.request_data("POST", f"/runs/{enc(run_id)}/cancel", json=body)
 
     async def purge_calls(self, run_id: str) -> dict[str, Any]:
         """Delete the run's call traces."""

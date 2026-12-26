@@ -4,12 +4,12 @@ SDK 1.3.0 wraps hot's org API (`/v1/orgs`, `/v1/api-keys` and the org-qualified
 project and build routes) on the normal client. It replaces the unreleased
 `HotManagementClient`, which targeted the `/v1/management` API and `hm_` keys
 that hot removed before 3.0.1. Matching server revision:
-`hot-dev/hot@0bb9675f5b2ba1cb1df7112132e501870b7b04e4` (the v3.0.14 tag).
+`hot-dev/hot@210082817b9ca336a40d4c90c490faeb184b421f` (the v3.0.30 tag).
 
 Each SDK's pull request records its local validation against this pin: unit and
 contract checks, `integration/run.sh`, and this fixture on SQLite and PostgreSQL.
-Every fixture run compares the SDK's coverage fixture with all **85 live
-OpenAPI operations** of the pinned server (85/85 covered, including `GET /status`).
+Every fixture run compares the SDK's coverage fixture with all **86 live
+OpenAPI operations** of the pinned server (86/86 covered, including `GET /status`).
 
 ## The fixture
 

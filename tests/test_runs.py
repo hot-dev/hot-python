@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from hot import AsyncHotClient, HotClient, HotRunError
+from hot import AsyncHotClient, HotApiError, HotClient, HotRunError
 
 
 def run_response(status: str, result=None) -> httpx.Response:
@@ -78,3 +78,50 @@ def test_async_run_wait_returns_succeeded_snapshot():
             return await hot.runs.wait("r1")
 
     assert asyncio.run(run())["result"] == "done"
+
+
+def _cancel_handler(seen):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, json.loads(request.content)))
+        if request.url.path.endswith("/ended/cancel"):
+            error = {"code": "run_not_active", "message": "The run has already ended: succeeded"}
+            return httpx.Response(409, json={"error": error})
+        return httpx.Response(202, json={"data": {"run_id": "r1", "status": "running"}, "meta": {}})
+
+    return handler
+
+
+CANCEL_REQUESTS = [
+    ("POST", "/v1/runs/r1/cancel", {}),
+    ("POST", "/v1/runs/r1/cancel", {"reason": "Started by mistake"}),
+    ("POST", "/v1/runs/ended/cancel", {}),
+]
+
+
+def test_cancel_returns_the_run_and_raises_when_it_has_ended():
+    seen: list[tuple[str, str, object]] = []
+    transport = httpx.MockTransport(_cancel_handler(seen))
+    with HotClient(token="token", client=httpx.Client(transport=transport)) as hot:
+        assert hot.runs.cancel("r1") == {"run_id": "r1", "status": "running"}
+        hot.runs.cancel("r1", reason="Started by mistake")
+        with pytest.raises(HotApiError) as raised:
+            hot.runs.cancel("ended")
+    assert (raised.value.status_code, raised.value.code) == (409, "run_not_active")
+    assert seen == CANCEL_REQUESTS
+
+
+def test_async_cancel_returns_the_run_and_raises_when_it_has_ended():
+    seen: list[tuple[str, str, object]] = []
+
+    async def scenario() -> None:
+        transport = httpx.MockTransport(_cancel_handler(seen))
+        client = httpx.AsyncClient(transport=transport)
+        async with AsyncHotClient(token="token", client=client) as hot:
+            assert await hot.runs.cancel("r1") == {"run_id": "r1", "status": "running"}
+            await hot.runs.cancel("r1", reason="Started by mistake")
+            with pytest.raises(HotApiError) as raised:
+                await hot.runs.cancel("ended")
+        assert (raised.value.status_code, raised.value.code) == (409, "run_not_active")
+
+    asyncio.run(scenario())
+    assert seen == CANCEL_REQUESTS

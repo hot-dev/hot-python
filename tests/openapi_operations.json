@@ -67,6 +67,7 @@
   { "method": "GET", "path": "/v1/runs/stats" },
   { "method": "GET", "path": "/v1/runs/{run_id}" },
   { "method": "DELETE", "path": "/v1/runs/{run_id}/calls" },
+  { "method": "POST", "path": "/v1/runs/{run_id}/cancel" },
   { "method": "GET", "path": "/v1/runs/{run_id}/subscribe" },
   { "method": "GET", "path": "/v1/service-keys" },
   { "method": "POST", "path": "/v1/service-keys" },

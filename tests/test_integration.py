@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from hot import HotClient
+from hot import HotApiError, HotClient, HotRunError
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("HOT_TEST_API_KEY"),
@@ -172,3 +172,22 @@ def test_file_download_stream(hot: HotClient) -> None:
         assert hot.files.download(uploaded["file_id"]).content == content
     finally:
         hot.files.delete(uploaded["file_id"])
+
+
+def test_cancel_run(hot: HotClient) -> None:
+    run_id = None
+    for event in hot.streams.subscribe_with_event({"event_type": "sdk:slow", "event_data": {}}):
+        if event["type"] == "run:start":
+            run_id = event["run"]["run_id"]
+            break
+    assert isinstance(run_id, str)
+
+    assert hot.runs.cancel(run_id, reason="sdk fixture cancel")["run_id"] == run_id
+    with pytest.raises(HotRunError) as ended:
+        hot.runs.wait(run_id, timeout=30)
+    assert ended.value.run["status"] == "cancelled"
+    assert "sdk fixture cancel" in str(ended.value.run["result"])
+
+    with pytest.raises(HotApiError) as refused:
+        hot.runs.cancel(run_id)
+    assert (refused.value.status_code, refused.value.code) == (409, "run_not_active")
