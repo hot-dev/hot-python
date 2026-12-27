@@ -430,14 +430,17 @@ class ReconnectPolicy:
         retry_after = error.retry_after if isinstance(error, HotApiError) else None
         return self._bounded(backoff_delay(self.failures, retry_after), error, wake_at=wake_at)
 
-    def after_end(self, *, wake_at: float | None = None) -> float:
-        """Return the delay before reconnecting after a clean end of the stream."""
+    def after_end(self, *, wake_at: float | None = None, ended_message: str | None = None) -> float:
+        """Return the delay before reconnecting after a clean end of the stream.
+
+        ``ended_message`` replaces the policy's own when no attempts are left.
+        """
         if self._rolled_over:
             self.failures = 0
             return 0.0
         self.failures += 1
         if self.failures > self.max_attempts:
-            raise RuntimeError(self.ended_message)
+            raise RuntimeError(ended_message or self.ended_message)
         return self._bounded(backoff_delay(self.failures), None, wake_at=wake_at)
 
     def _bounded(
