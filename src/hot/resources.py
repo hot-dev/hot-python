@@ -358,10 +358,12 @@ class StreamsResource:
                 try:
                     with closing(source) as events:
                         for event in events:
-                            policy.saw(event)
                             published_stream, published_event = _published_ids(event)
                             if published_stream and published_event:
                                 stream_id, runs.event_id = published_stream, published_event
+                            # Before event:published, nothing counts as progress.
+                            if stream_id is not None:
+                                policy.saw(event)
                             if dedupe.replayed(event):
                                 continue
                             ended = runs.observe(event)
@@ -384,9 +386,12 @@ class StreamsResource:
                         raise
                 else:
                     if stream_id is None and not retry_publish:
-                        raise RuntimeError("stream ended before event:published was received")
+                        raise RuntimeError(_NOT_PUBLISHED)
                     try:
-                        delay = policy.after_end(wake_at=runs.wake_at())
+                        delay = policy.after_end(
+                            wake_at=runs.wake_at(),
+                            ended_message=None if stream_id is not None else _NOT_PUBLISHED,
+                        )
                     except StreamWake:
                         return
                 _streaming.sleep(delay)
@@ -977,6 +982,9 @@ def _event_policy(timeout: float | None, max_attempts: int) -> ReconnectPolicy:
     )
 
 
+_NOT_PUBLISHED = "stream ended before event:published was received"
+
+
 def _check_retry_publish(retry_publish: bool, body: Mapping[str, Any]) -> None:
     if retry_publish and not body.get("event_id"):
         raise ValueError("retry_publish needs an event_id in the subscribe_with_event body")
@@ -1157,7 +1165,7 @@ def wait_for_call_result(
                     delay = retry_delay
             else:
                 if stream_id is None:
-                    raise RuntimeError("stream ended before event:published was received")
+                    raise RuntimeError(_NOT_PUBLISHED)
                 try:
                     delay = policy.after_end(wake_at=runs.wake_at())
                 except StreamWake:
@@ -1286,7 +1294,7 @@ async def async_wait_for_call_result(
                     delay = retry_delay
             else:
                 if stream_id is None:
-                    raise RuntimeError("stream ended before event:published was received")
+                    raise RuntimeError(_NOT_PUBLISHED)
                 try:
                     delay = policy.after_end(wake_at=runs.wake_at())
                 except StreamWake:
@@ -1568,10 +1576,12 @@ class AsyncStreamsResource:
                 try:
                     async with aclosing(source) as events:
                         async for event in events:
-                            policy.saw(event)
                             published_stream, published_event = _published_ids(event)
                             if published_stream and published_event:
                                 stream_id, runs.event_id = published_stream, published_event
+                            # Before event:published, nothing counts as progress.
+                            if stream_id is not None:
+                                policy.saw(event)
                             if dedupe.replayed(event):
                                 continue
                             ended = runs.observe(event)
@@ -1594,9 +1604,12 @@ class AsyncStreamsResource:
                         raise
                 else:
                     if stream_id is None and not retry_publish:
-                        raise RuntimeError("stream ended before event:published was received")
+                        raise RuntimeError(_NOT_PUBLISHED)
                     try:
-                        delay = policy.after_end(wake_at=runs.wake_at())
+                        delay = policy.after_end(
+                            wake_at=runs.wake_at(),
+                            ended_message=None if stream_id is not None else _NOT_PUBLISHED,
+                        )
                     except StreamWake:
                         return
                 await _streaming.asleep(delay)

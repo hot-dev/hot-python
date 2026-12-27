@@ -303,6 +303,27 @@ def test_retry_publish_stops_on_a_conflict_and_at_max_attempts(sleeps):
     assert len(script.calls) == 2
 
 
+@pytest.mark.parametrize("early", [stop(event_id="other"), COMPLETE])
+def test_retry_publish_counts_no_progress_before_the_event_is_confirmed(sleeps, early):
+    # The events of a connection that never confirmed the publish must not
+    # refill max_attempts, or the resends never end.
+    message = "event:published"
+    script = Script(*[ok(early) for _ in range(8)])
+    with client(script) as hot, pytest.raises(RuntimeError, match=message):
+        list(hot.streams.subscribe_with_event(PUBLISH, retry_publish=True, max_attempts=2))
+    assert len(script.calls) == 3
+
+    async def main() -> None:
+        script = Script(*[ok(early) for _ in range(8)])
+        async with aclient(script) as hot:
+            stream = hot.streams.subscribe_with_event(PUBLISH, retry_publish=True, max_attempts=2)
+            with pytest.raises(RuntimeError, match=message):
+                [event async for event in stream]
+        assert len(script.calls) == 3
+
+    asyncio.run(main())
+
+
 def test_retry_publish_is_opt_in_and_needs_an_event_id(sleeps):
     for failure in (httpx.ReadError("reset"), error(500)):
         script = Script(failure)
